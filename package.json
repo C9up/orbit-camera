@@ -1,0 +1,75 @@
+{
+  "name": "@c9up/orbit-camera",
+  "version": "0.1.0",
+  "description": "Orbit camera — take a photo with the system camera or pick pictures from the photo library, downscaled on the device, ready to upload",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/C9up/orbit-camera.git"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "react-native": "./src/index.rn.ts",
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "react-native": {
+    "./src/index.ts": "./src/index.rn.ts",
+    "./dist/index.js": "./dist/index.rn.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "lint": "biome check src/ tests/",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@c9up/flare": "^0.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^22.20.1",
+    "@vitest/coverage-v8": "4.1.12",
+    "typescript": "^6.0.3",
+    "vitest": "4.1.12"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "files": [
+    "src",
+    "dist",
+    "specs",
+    "android/build.gradle",
+    "android/src",
+    "README.md",
+    "LICENSE"
+  ],
+  "codegenConfig": {
+    "name": "OrbitCameraSpec",
+    "type": "modules",
+    "jsSrcsDir": "specs",
+    "android": {
+      "javaPackageName": "com.c9up.orbit.camera"
+    }
+  },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "react-native": "./dist/index.rn.js",
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      }
+    },
+    "access": "public"
+  }
+}

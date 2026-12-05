@@ -64,19 +64,35 @@ function choose(
 	input.multiple = multiple;
 	if (capture) input.setAttribute("capture", "environment");
 	input.style.display = "none";
-	// In the document: some browsers open no chooser for a detached input.
-	doc.body.append(input);
-	return new Promise<File[]>((resolve) => {
-		const done = (files: File[]) => {
+	return new Promise<File[]>((resolve, reject) => {
+		const close = () => {
 			if (pending === end) pending = undefined;
 			input.remove();
+		};
+		const done = (files: File[]) => {
+			close();
 			resolve(files);
 		};
 		const end = () => done([]);
 		pending = end;
 		input.addEventListener("change", () => done(Array.from(input.files ?? [])));
 		input.addEventListener("cancel", end);
-		input.click();
+		try {
+			// In the document: some browsers open no chooser for a detached input.
+			doc.body.append(input);
+			input.click();
+		} catch (error) {
+			// Outside a user's click the browser refuses to open the chooser.
+			close();
+			reject(
+				new errors.E_ORBIT_CAMERA_FAILED(
+					[
+						"this browser refused to open the file chooser: call it from a click",
+					],
+					{ cause: error },
+				),
+			);
+		}
 	});
 }
 

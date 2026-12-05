@@ -60,7 +60,8 @@ make other sizes from it with `@c9up/prism`.
   autolinking to an app built by `ream android:*`.
 - **Browser**: `<input type="file" accept="image/*">`, with `capture` for a
   photo (a phone's browser opens its camera). Call it from a click, or the
-  browser refuses to open the chooser. The picture is drawn again on a
+  browser refuses to open the chooser and the call rejects with
+  `E_ORBIT_CAMERA_FAILED` (the browser's error is its `cause`). The picture is drawn again on a
   canvas. A browser that cannot decode a format (HEIC in most of them)
   rejects with `E_ORBIT_CAMERA_UNREADABLE`.
 - **Server**: every call rejects with `E_ORBIT_CAMERA_UNAVAILABLE`.
@@ -84,7 +85,7 @@ export default { mobile: { android: { permissions: ["CAMERA"] } } };
 ## Uploading only what this package wrote
 
 `appendPicture` and `discardPicture` accept only a picture that this run of
-the app (or this page) wrote. Anything else, such as a `Picture` built by hand
+the app (or this page) wrote and has not discarded yet. Anything else, such as a `Picture` built by hand
 with the path of another file of the app, rejects with
 `E_ORBIT_CAMERA_FOREIGN_PICTURE`: a forged `uri` cannot send the app's
 database to a server.

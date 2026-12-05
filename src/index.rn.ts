@@ -188,8 +188,17 @@ export function appendPicture(
 	Reflect.apply(form.append, form, [field, part]);
 }
 
-/** Delete the picture's file from the app's cache once it is no longer needed. */
+/**
+ * Delete the picture's file from the app's cache once it is no longer needed.
+ * Only a picture this run wrote and has not discarded yet: the module's own
+ * check (a file of its pictures folder) is the second barrier, not the first.
+ */
 export async function discardPicture(picture: Picture): Promise<void> {
+	if (!written.has(picture.uri)) {
+		throw new errors.E_ORBIT_CAMERA_FOREIGN_PICTURE([
+			"discardPicture deletes only a picture takePhoto or pickImages returned in this run of the app",
+		]);
+	}
 	const camera = native();
 	await call(() => camera.discard(picture.uri));
 	written.delete(picture.uri);

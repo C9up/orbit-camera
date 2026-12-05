@@ -227,17 +227,48 @@ describe("appendPicture and discardPicture", () => {
 		);
 	});
 
-	it("names the module's refusal of a foreign file", async () => {
+	it("names the module's refusal of a foreign file, and keeps the picture", async () => {
 		install(
 			fakeCamera({
 				discard: () =>
 					Promise.reject(rejection("E_ORBIT_CAMERA_FOREIGN_PICTURE")),
 			}).module,
 		);
-		const { discardPicture } = await load();
-		await expect(discardPicture(photo)).rejects.toMatchObject({
+		const { appendPicture, discardPicture, takePhoto } = await load();
+		const taken = await takePhoto();
+		if (taken === null) throw new Error("no photo");
+		await expect(discardPicture(taken)).rejects.toMatchObject({
 			code: "E_ORBIT_CAMERA_FOREIGN_PICTURE",
 		});
+		// Not deleted: it still uploads.
+		appendPicture(form().value, "photo", taken);
+	});
+
+	it("refuses a forged picture of the pictures folder before the module hears of it", async () => {
+		const { calls, module } = fakeCamera();
+		install(module);
+		const { discardPicture } = await load();
+		await expect(
+			discardPicture({
+				...photo,
+				uri: "file:///data/user/0/app/cache/orbit-camera/pictures/forged.jpg",
+			}),
+		).rejects.toMatchObject({ code: "E_ORBIT_CAMERA_FOREIGN_PICTURE" });
+		expect(calls).toEqual([]);
+	});
+
+	it("refuses a second discard of the same picture without calling the module again", async () => {
+		const { calls, module } = fakeCamera();
+		install(module);
+		const { discardPicture, takePhoto } = await load();
+		const taken = await takePhoto();
+		if (taken === null) throw new Error("no photo");
+		await discardPicture(taken);
+		const discards = calls.filter((c) => c.method === "discard").length;
+		await expect(discardPicture(taken)).rejects.toMatchObject({
+			code: "E_ORBIT_CAMERA_FOREIGN_PICTURE",
+		});
+		expect(calls.filter((c) => c.method === "discard")).toHaveLength(discards);
 	});
 });
 

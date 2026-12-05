@@ -203,6 +203,28 @@ describe("takePhoto", () => {
 		expect(second).toMatchObject({ width: 320, height: 240 });
 	});
 
+	it("rejects with the browser's refusal when the chooser cannot open, and leaves no input behind", async () => {
+		const refusal = new DOMException("not from a click", "NotAllowedError");
+		clicked = () => {
+			throw refusal;
+		};
+		const { takePhoto } = await load();
+		const failed = await takePhoto().then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+		expect(failed).toMatchObject({
+			code: "E_ORBIT_CAMERA_FAILED",
+			cause: refusal,
+		});
+		expect(inputs).toHaveLength(1);
+		expect(inputs[0]?.removed).toBe(true);
+		// Nothing is left pending: the next call opens its own chooser and ends it.
+		picks("small.jpg");
+		expect(await takePhoto()).toMatchObject({ width: 320, height: 240 });
+		expect(inputs).toHaveLength(2);
+	});
+
 	it("names a picture this browser cannot decode", async () => {
 		picks("photo.heic");
 		const { takePhoto } = await load();

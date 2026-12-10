@@ -56,8 +56,8 @@ make other sizes from it with `@c9up/prism`.
 
 - **Phone (Android)**: the system camera app takes the photo, the Android
   photo picker chooses pictures. Pictures live in the app's cache under
-  `orbit-camera/pictures/`. A Kotlin TurboModule, added by React Native's
-  autolinking to an app built by `ream android:*`.
+  `orbit-camera/pictures/`. A Kotlin module of orbit's native registry, which
+  `ream android:*` registers in the app.
 - **Browser**: `<input type="file" accept="image/*">`, with `capture` for a
   photo (a phone's browser opens its camera). Call it from a click, or the
   browser refuses to open the chooser and the call rejects with

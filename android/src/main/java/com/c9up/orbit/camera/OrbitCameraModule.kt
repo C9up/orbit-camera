@@ -22,14 +22,11 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
-import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.BaseActivityEventListener
-import com.facebook.react.bridge.Promise
-import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.ReadableMap
-import com.facebook.react.bridge.UiThreadUtil
-import com.facebook.react.bridge.WritableMap
-import com.facebook.react.modules.core.PermissionAwareActivity
+import com.c9up.orbit.modules.OrbitContext
+import com.c9up.orbit.modules.OrbitMap
+import com.c9up.orbit.modules.OrbitMethod
+import com.c9up.orbit.modules.OrbitModule
+import com.c9up.orbit.modules.OrbitPromise
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -58,13 +55,11 @@ import kotlin.math.sqrt
  * The package adds no permission. An app that declares CAMERA (Android then
  * refuses the camera intent until it is granted) gets the runtime prompt here.
  */
-class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpec(context) {
-    override fun getName(): String = NAME
-
+class OrbitCameraModule(context: OrbitContext) : OrbitModule(context) {
     private class Options(val maxWidth: Int, val maxHeight: Int, val quality: Double)
 
     /** A call waiting for the camera app or the picker. */
-    private class Pending(val request: Int, val promise: Promise, val options: Options, val limit: Int, val capture: File?)
+    private class Pending(val promise: OrbitPromise, val options: Options, val limit: Int, val capture: File?)
 
     /** A picture that could not be decoded: a format the phone does not read, a damaged file. */
     private class Unreadable(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -76,45 +71,44 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
     private val worker: ExecutorService =
         Executors.newSingleThreadExecutor { task -> Thread(task, "orbit-camera").apply { isDaemon = true } }
 
-    private val results =
-        object : BaseActivityEventListener() {
-            override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-                val call = pending ?: return
-                if (requestCode != call.request) return
-                pending = null
-                val capture = call.capture
-                if (capture != null) captured(call, capture, resultCode) else picked(call, resultCode, data)
-            }
-        }
-
-    init {
-        context.addActivityEventListener(results)
+    /**
+     * The activity's result for `call`, on the UI thread. Ignored once the call
+     * is no longer the one waiting (the JS runtime went away meanwhile).
+     */
+    private fun result(call: Pending, resultCode: Int, data: Intent?) {
+        if (pending !== call) return
+        pending = null
+        val capture = call.capture
+        if (capture != null) captured(call, capture, resultCode) else picked(call, resultCode, data)
     }
 
     override fun invalidate() {
-        reactApplicationContext.removeActivityEventListener(results)
-        pending?.capture?.delete()
-        pending = null
+        context.runOnUiThread {
+            pending?.capture?.delete()
+            pending = null
+        }
         worker.shutdown()
-        super.invalidate()
     }
 
-    override fun takePhoto(options: ReadableMap, promise: Promise) {
+    @OrbitMethod
+    fun takePhoto(options: OrbitMap, promise: OrbitPromise) {
         val resolved = options(options, promise) ?: return
-        UiThreadUtil.runOnUiThread { guarded(promise) { capture(resolved, promise) } }
+        context.runOnUiThread { guarded(promise) { capture(resolved, promise) } }
     }
 
-    override fun pickImages(options: ReadableMap, promise: Promise) {
+    @OrbitMethod
+    fun pickImages(options: OrbitMap, promise: OrbitPromise) {
         val resolved = options(options, promise) ?: return
         val limit = if (options.hasKey("limit")) whole(options, "limit", 1, MAX_LIMIT) else 1
         if (limit == null) {
             promise.reject(INVALID_OPTIONS, "limit is a whole number from 1 to $MAX_LIMIT")
             return
         }
-        UiThreadUtil.runOnUiThread { guarded(promise) { pick(resolved, limit, promise) } }
+        context.runOnUiThread { guarded(promise) { pick(resolved, limit, promise) } }
     }
 
-    override fun discard(uri: String, promise: Promise) {
+    @OrbitMethod
+    fun discard(uri: String, promise: OrbitPromise) {
         guarded(promise) {
             val parsed = Uri.parse(uri)
             val path = parsed.path
@@ -130,30 +124,30 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
 
     // --- the camera ---
 
-    private fun capture(options: Options, promise: Promise) {
+    private fun capture(options: Options, promise: OrbitPromise) {
         val activity = foreground(promise) ?: return
         if (busy(promise)) return
         if (!cameraDeclared() || granted()) {
             launchCamera(activity, options, promise)
             return
         }
-        if (activity !is PermissionAwareActivity) {
-            promise.reject(FAILED, "the activity on screen cannot ask for the camera permission")
-            return
-        }
         asking = true
-        activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_PERMISSION) { _, _, grants ->
-            asking = false
-            if (grants.isNotEmpty() && grants[0] == PackageManager.PERMISSION_GRANTED) {
-                guarded(promise) { launchCamera(activity, options, promise) }
-            } else {
-                promise.reject(PERMISSION_DENIED, "the camera permission was refused")
+        val asked =
+            context.requestPermissions(arrayOf(Manifest.permission.CAMERA)) { grants ->
+                asking = false
+                if (grants.isNotEmpty() && grants[0] == PackageManager.PERMISSION_GRANTED) {
+                    guarded(promise) { foreground(promise)?.let { launchCamera(it, options, promise) } }
+                } else {
+                    promise.reject(PERMISSION_DENIED, "the camera permission was refused")
+                }
             }
-            true
+        if (!asked) {
+            asking = false
+            promise.reject(FAILED, "no activity on screen to ask for the camera permission from")
         }
     }
 
-    private fun launchCamera(activity: Activity, options: Options, promise: Promise) {
+    private fun launchCamera(activity: Activity, options: Options, promise: OrbitPromise) {
         val dir = File(root(), CAPTURES)
         // A capture left by an earlier run (the app was killed while the camera was open).
         dir.listFiles()?.forEach { it.delete() }
@@ -166,9 +160,14 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         // The grant travels with the clip data, which is what the camera app is handed.
         intent.clipData = ClipData.newRawUri("", uri)
-        pending = Pending(REQUEST_CAPTURE, promise, options, 1, file)
+        val call = Pending(promise, options, 1, file)
+        pending = call
         try {
-            activity.startActivityForResult(intent, REQUEST_CAPTURE)
+            if (!context.startActivityForResult(intent) { resultCode, data -> result(call, resultCode, data) }) {
+                pending = null
+                file.delete()
+                promise.reject(FAILED, "no activity on screen to open the camera from")
+            }
         } catch (error: ActivityNotFoundException) {
             pending = null
             file.delete()
@@ -203,7 +202,7 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
 
     // --- the photo picker ---
 
-    private fun pick(options: Options, limit: Int, promise: Promise) {
+    private fun pick(options: Options, limit: Int, promise: OrbitPromise) {
         val activity = foreground(promise) ?: return
         if (busy(promise)) return
         val request = PickVisualMediaRequest.Builder().setMediaType(PickVisualMedia.ImageOnly).build()
@@ -213,9 +212,13 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
             } else {
                 PickMultipleVisualMedia(limit).createIntent(activity, request)
             }
-        pending = Pending(REQUEST_PICK, promise, options, limit, null)
+        val call = Pending(promise, options, limit, null)
+        pending = call
         try {
-            activity.startActivityForResult(intent, REQUEST_PICK)
+            if (!context.startActivityForResult(intent) { resultCode, data -> result(call, resultCode, data) }) {
+                pending = null
+                promise.reject(FAILED, "no activity on screen to open the picker from")
+            }
         } catch (error: ActivityNotFoundException) {
             pending = null
             promise.reject(UNAVAILABLE, "no photo picker on this phone", error)
@@ -235,15 +238,15 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
             }
         // Read now: the grant on what the picker returned lasts as long as the activity.
         worker.execute {
-            val written = mutableListOf<WritableMap>()
+            val written = mutableListOf<Map<String, Any>>()
             guarded(call.promise) {
                 try {
                     uris.forEach { written.add(write(it, call.options)) }
                 } catch (error: Throwable) {
-                    written.forEach { picture -> picture.getString("uri")?.let { Uri.parse(it).path }?.let { File(it).delete() } }
+                    written.forEach { picture -> Uri.parse(picture["uri"] as String).path?.let { File(it).delete() } }
                     throw error
                 }
-                call.promise.resolve(Arguments.createArray().apply { written.forEach { pushMap(it) } })
+                call.promise.resolve(written)
             }
         }
     }
@@ -251,7 +254,7 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
     // --- decoding and writing ---
 
     /** Decode `source` at its written size, upright, and write it into the pictures directory. */
-    private fun write(source: Uri, options: Options): WritableMap {
+    private fun write(source: Uri, options: Options): Map<String, Any> {
         val (bitmap, png) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) decode(source, options) else decodeLegacy(source, options)
         try {
             val dir = File(root(), PICTURES).apply { mkdirs() }
@@ -275,14 +278,14 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
                 file.delete()
                 throw error
             }
-            return Arguments.createMap().apply {
-                putString("uri", Uri.fromFile(file).toString())
-                putString("name", file.name)
-                putString("mimeType", if (png) "image/png" else "image/jpeg")
-                putInt("width", bitmap.width)
-                putInt("height", bitmap.height)
-                putDouble("size", file.length().toDouble())
-            }
+            return mapOf(
+                "uri" to Uri.fromFile(file).toString(),
+                "name" to file.name,
+                "mimeType" to if (png) "image/png" else "image/jpeg",
+                "width" to bitmap.width,
+                "height" to bitmap.height,
+                "size" to file.length().toDouble(),
+            )
         } finally {
             bitmap.recycle()
         }
@@ -294,7 +297,7 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
         var png = false
         val bitmap =
             try {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(reactApplicationContext.contentResolver, uri)) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.applicationContext.contentResolver, uri)) { decoder, info, _ ->
                     png = info.mimeType == "image/png"
                     val (width, height) = scaledSize(info.size.width, info.size.height, options)
                     decoder.setTargetSize(width, height)
@@ -309,7 +312,7 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
 
     /** Before Android 9: BitmapFactory, sampled down, then scaled and turned by the EXIF orientation. */
     private fun decodeLegacy(uri: Uri, options: Options): Pair<Bitmap, Boolean> {
-        val resolver = reactApplicationContext.contentResolver
+        val resolver = context.applicationContext.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw Unreadable("the picture cannot be decoded")
@@ -354,15 +357,15 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
 
     // --- helpers ---
 
-    private fun root(): File = File(reactApplicationContext.cacheDir, DIR)
+    private fun root(): File = File(context.applicationContext.cacheDir, DIR)
 
-    private fun foreground(promise: Promise): Activity? {
-        val activity = reactApplicationContext.currentActivity
+    private fun foreground(promise: OrbitPromise): Activity? {
+        val activity = context.currentActivity
         if (activity == null) promise.reject(FAILED, "no activity on screen to open the camera or the picker from")
         return activity
     }
 
-    private fun busy(promise: Promise): Boolean {
+    private fun busy(promise: OrbitPromise): Boolean {
         if (pending == null && !asking) return false
         promise.reject(BUSY, "the camera or the picker is already open")
         return true
@@ -370,23 +373,23 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
 
     @Suppress("DEPRECATION")
     private fun cameraDeclared(): Boolean {
-        val context = reactApplicationContext
-        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        val app = context.applicationContext
+        val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
         return info.requestedPermissions?.contains(Manifest.permission.CAMERA) == true
     }
 
     private fun granted(): Boolean =
-        ContextCompat.checkSelfPermission(reactApplicationContext, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(context.applicationContext, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     /** A whole number in `low..high`, or null when it is missing or out of range. */
-    private fun whole(map: ReadableMap, name: String, low: Int, high: Int): Int? {
+    private fun whole(map: OrbitMap, name: String, low: Int, high: Int): Int? {
         if (!map.hasKey(name)) return null
         val value = map.getDouble(name)
         return if (value == floor(value) && value >= low && value <= high) value.toInt() else null
     }
 
     /** The options, checked again here: the JS entry is not the only caller of a native module. */
-    private fun options(map: ReadableMap, promise: Promise): Options? {
+    private fun options(map: OrbitMap, promise: OrbitPromise): Options? {
         val maxWidth = whole(map, "maxWidth", 1, MAX_SIDE)
         val maxHeight = whole(map, "maxHeight", 1, MAX_SIDE)
         val quality = if (map.hasKey("quality")) map.getDouble("quality") else Double.NaN
@@ -398,7 +401,7 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
     }
 
     /** Runs `work` and turns a failure into a named rejection. */
-    private fun guarded(promise: Promise, work: () -> Unit) {
+    private fun guarded(promise: OrbitPromise, work: () -> Unit) {
         try {
             work()
         } catch (error: Unreadable) {
@@ -416,9 +419,6 @@ class OrbitCameraModule(context: ReactApplicationContext) : NativeOrbitCameraSpe
         private const val CAPTURES = "captures"
         private const val PICTURES = "pictures"
         private const val AUTHORITY_SUFFIX = ".orbitcamera"
-        private const val REQUEST_CAPTURE = 0x0c91
-        private const val REQUEST_PICK = 0x0c92
-        private const val REQUEST_PERMISSION = 0x0c93
 
         // In step with src/picture.ts.
         private const val MAX_SIDE = 16_384

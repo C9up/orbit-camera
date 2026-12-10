@@ -1,12 +1,14 @@
 /**
- * `@c9up/orbit-camera` on a phone: the app's OrbitCamera TurboModule
- * (android/…/OrbitCameraModule.kt), which React Native's autolinking adds to
- * an app built by `ream android:*`. React Native's bundler takes this file in
- * place of index.ts; it exports what index.ts exports.
+ * `@c9up/orbit-camera` on a phone: the app's OrbitCamera module
+ * (android/…/OrbitCameraModule.kt), which `ream android:*` registers in
+ * orbit's native module registry. The phone's bundler takes this file in
+ * place of index.ts (the `react-native` condition and field); it exports what
+ * index.ts exports.
  */
 import type { ErrorClass, Exception } from "@c9up/flare";
 // Not `export * as errors from`: React Native's Babel preset (what Metro runs
 // over node_modules) does not transform an export namespace, and the bundle fails.
+import { hasNativeModule, nativeModule } from "@c9up/orbit/modules";
 import * as errors from "./errors.js";
 import {
 	isPicture,
@@ -38,44 +40,21 @@ interface NativeCamera {
 	discard(uri: string): Promise<void>;
 }
 
-function isNativeCamera(value: unknown): value is NativeCamera {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		["takePhoto", "pickImages", "discard"].every(
-			(name) => typeof Reflect.get(value, name) === "function",
-		)
-	);
-}
-
-/**
- * OrbitCamera, as TurboModuleRegistry finds a module: the TurboModule proxy,
- * then `nativeModuleProxy` — the only one a bridgeless app installs.
- */
-function lookup(): NativeCamera | undefined {
-	const proxy: unknown = Reflect.get(globalThis, "__turboModuleProxy");
-	if (typeof proxy === "function") {
-		const module: unknown = Reflect.apply(proxy, undefined, ["OrbitCamera"]);
-		if (isNativeCamera(module)) return module;
-	}
-	const modules: unknown = Reflect.get(globalThis, "nativeModuleProxy");
-	if (typeof modules === "object" && modules !== null) {
-		const module: unknown = Reflect.get(modules, "OrbitCamera");
-		if (isNativeCamera(module)) return module;
-	}
-	return undefined;
-}
-
-let cached: NativeCamera | undefined;
+const NAME = "OrbitCamera";
 
 function native(): NativeCamera {
-	cached ??= lookup();
-	if (cached === undefined) {
+	let present = false;
+	try {
+		present = hasNativeModule(NAME);
+	} catch {
+		// No registry at all: the same answer as no module.
+	}
+	if (!present) {
 		throw new errors.E_ORBIT_CAMERA_UNAVAILABLE([
-			"the OrbitCamera module is not in the app: build it with `ream android:*`, whose autolinking adds it",
+			"the OrbitCamera module is not in the app: build it with `ream android:*`, which registers it",
 		]);
 	}
-	return cached;
+	return nativeModule<NativeCamera>(NAME);
 }
 
 /** The module's rejection, under its own code. */

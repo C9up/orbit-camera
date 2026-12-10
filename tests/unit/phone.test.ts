@@ -2,12 +2,12 @@
  * On a phone: the app's OrbitCamera module, found the way React Native finds
  * a TurboModule, its answers checked, its rejections named.
  */
+import { installFakeModules } from "@c9up/orbit/modules/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Picture } from "../../src/picture.js";
 
 afterEach(() => {
-	Reflect.deleteProperty(globalThis, "__turboModuleProxy");
-	Reflect.deleteProperty(globalThis, "nativeModuleProxy");
+	Reflect.deleteProperty(globalThis, "__orbitNative");
 	vi.resetModules();
 });
 
@@ -52,10 +52,8 @@ function fakeCamera(
 	};
 }
 
-function install(module: object) {
-	Reflect.set(globalThis, "__turboModuleProxy", (name: string) =>
-		name === "OrbitCamera" ? module : undefined,
-	);
+function install(module: Record<string, unknown>) {
+	installFakeModules({ OrbitCamera: module });
 }
 
 async function load() {
@@ -273,21 +271,20 @@ describe("appendPicture and discardPicture", () => {
 });
 
 describe("finding the module", () => {
-	it("falls back to nativeModuleProxy, the one a bridgeless app installs", async () => {
-		Reflect.set(globalThis, "nativeModuleProxy", {
-			OrbitCamera: fakeCamera().module,
-		});
-		const { takePhoto } = await load();
-		expect(await takePhoto()).toEqual(photo);
-	});
-
 	it("is E_ORBIT_CAMERA_UNAVAILABLE in an app built without it", async () => {
-		Reflect.set(globalThis, "__turboModuleProxy", () => undefined);
+		installFakeModules({});
 		const { pickImages, takePhoto } = await load();
 		await expect(takePhoto()).rejects.toMatchObject({
 			code: "E_ORBIT_CAMERA_UNAVAILABLE",
 		});
 		await expect(pickImages()).rejects.toMatchObject({
+			code: "E_ORBIT_CAMERA_UNAVAILABLE",
+		});
+	});
+
+	it("is E_ORBIT_CAMERA_UNAVAILABLE with no module registry at all", async () => {
+		const { takePhoto } = await load();
+		await expect(takePhoto()).rejects.toMatchObject({
 			code: "E_ORBIT_CAMERA_UNAVAILABLE",
 		});
 	});

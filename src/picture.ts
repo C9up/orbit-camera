@@ -93,7 +93,8 @@ export function resolveLimit(limit: number | undefined): number {
 
 /**
  * The size a picture is written at: inside both bounds and `MAX_PIXELS`,
- * aspect kept, never enlarged. The phone's module computes the same.
+ * each side within a pixel of its exact scaled size, never enlarged. The
+ * phone's module computes the same.
  */
 export function scaledSize(
 	width: number,
@@ -106,10 +107,28 @@ export function scaledSize(
 		options.maxHeight / height,
 		Math.sqrt(MAX_PIXELS / (width * height)),
 	);
-	return {
-		width: Math.max(1, Math.round(width * scale)),
-		height: Math.max(1, Math.round(height * scale)),
-	};
+	const exactWidth = width * scale;
+	const exactHeight = height * scale;
+	const w = Math.max(1, Math.round(exactWidth));
+	const h = Math.max(1, Math.round(exactHeight));
+	if (w * h <= MAX_PIXELS) return { width: w, height: h };
+	// Rounded to the nearest, both sides can overshoot the budget. Each side
+	// then stays within a pixel of its exact size, floored or ceiled, and
+	// the largest of those that fits wins (both floored always fits).
+	const floorWidth = Math.max(1, Math.floor(exactWidth));
+	const floorHeight = Math.max(1, Math.floor(exactHeight));
+	const ceilWidth = Math.min(options.maxWidth, Math.ceil(exactWidth));
+	const ceilHeight = Math.min(options.maxHeight, Math.ceil(exactHeight));
+	let best = { width: floorWidth, height: floorHeight };
+	for (const [cw, ch] of [
+		[floorWidth, Math.max(floorHeight, ceilHeight)],
+		[Math.max(floorWidth, ceilWidth), floorHeight],
+	] as const) {
+		if (cw * ch <= MAX_PIXELS && cw * ch > best.width * best.height) {
+			best = { width: cw, height: ch };
+		}
+	}
+	return best;
 }
 
 /** Whether `value` has the shape of a picture (the platform checks where it points). */

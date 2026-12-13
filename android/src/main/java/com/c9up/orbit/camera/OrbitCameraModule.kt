@@ -33,6 +33,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -425,15 +426,40 @@ class OrbitCameraModule(context: OrbitContext) : OrbitModule(context) {
         private const val MAX_PIXELS = 16_777_216.0
         private const val MAX_LIMIT = 100
 
-        /** Inside both bounds and MAX_PIXELS, aspect kept, never enlarged (src/picture.ts `scaledSize`). */
         private fun scaledSize(width: Int, height: Int, options: Options): Pair<Int, Int> {
             if (width <= 0 || height <= 0) throw Unreadable("the picture has no size")
+            return scaledSize(width, height, options.maxWidth, options.maxHeight)
+        }
+
+        /**
+         * Inside both bounds and MAX_PIXELS, each side within a pixel of its
+         * exact scaled size, never enlarged (src/picture.ts `scaledSize`).
+         */
+        internal fun scaledSize(width: Int, height: Int, maxWidth: Int, maxHeight: Int): Pair<Int, Int> {
             val scale =
                 minOf(
-                    minOf(1.0, options.maxWidth.toDouble() / width),
-                    minOf(options.maxHeight.toDouble() / height, sqrt(MAX_PIXELS / (width.toDouble() * height))),
+                    minOf(1.0, maxWidth.toDouble() / width),
+                    minOf(maxHeight.toDouble() / height, sqrt(MAX_PIXELS / (width.toDouble() * height))),
                 )
-            return Pair(max((width * scale).roundToInt(), 1), max((height * scale).roundToInt(), 1))
+            val exactWidth = width * scale
+            val exactHeight = height * scale
+            val w = max(exactWidth.roundToInt(), 1)
+            val h = max(exactHeight.roundToInt(), 1)
+            if (w.toLong() * h <= MAX_PIXELS) return Pair(w, h)
+            // Rounded to the nearest, both sides can overshoot the budget. Each
+            // side then stays within a pixel of its exact size, floored or
+            // ceiled, and the largest of those that fits wins (both floored
+            // always fits).
+            val floorWidth = max(floor(exactWidth).toInt(), 1)
+            val floorHeight = max(floor(exactHeight).toInt(), 1)
+            val ceilWidth = minOf(maxWidth, ceil(exactWidth).toInt())
+            val ceilHeight = minOf(maxHeight, ceil(exactHeight).toInt())
+            var best = Pair(floorWidth, floorHeight)
+            for ((cw, ch) in listOf(Pair(floorWidth, max(floorHeight, ceilHeight)), Pair(max(floorWidth, ceilWidth), floorHeight))) {
+                val area = cw.toLong() * ch
+                if (area <= MAX_PIXELS && area > best.first.toLong() * best.second) best = Pair(cw, ch)
+            }
+            return best
         }
 
         const val UNAVAILABLE = "E_ORBIT_CAMERA_UNAVAILABLE"

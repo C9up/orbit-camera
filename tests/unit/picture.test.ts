@@ -72,9 +72,39 @@ describe("the size a picture is written at", () => {
 	});
 
 	it("keeps a 50-megapixel photo within the pixel budget", () => {
-		const size = scaledSize(8160, 6120, resolveOptions());
-		expect(size.width * size.height).toBeLessThanOrEqual(MAX_PIXELS * 1.001);
-		expect(size.width / size.height).toBeCloseTo(8160 / 6120, 2);
+		// Rounded, 8160 x 6120 would give 4730 x 3547: 94 pixels over.
+		expect(scaledSize(8160, 6120, resolveOptions())).toEqual({
+			width: 4729,
+			height: 3547,
+		});
+	});
+
+	it("stays within the bounds and the pixel budget, each side within a pixel of its exact size", () => {
+		for (const [maxWidth, maxHeight] of [
+			[MAX_SIDE, MAX_SIDE],
+			[4729, 4000],
+			[9000, 5850],
+		] as const) {
+			const options = bounds(maxWidth, maxHeight);
+			for (let width = 3000; width <= MAX_SIDE; width += 37) {
+				for (const height of [1, 7, 480, 3001, 6120, 9999, MAX_SIDE]) {
+					const scale = Math.min(
+						1,
+						maxWidth / width,
+						maxHeight / height,
+						Math.sqrt(MAX_PIXELS / (width * height)),
+					);
+					const size = scaledSize(width, height, options);
+					expect(size.width * size.height).toBeLessThanOrEqual(MAX_PIXELS);
+					expect(size.width).toBeLessThanOrEqual(Math.min(width, maxWidth));
+					expect(size.height).toBeLessThanOrEqual(Math.min(height, maxHeight));
+					expect(Math.abs(size.width - width * scale)).toBeLessThan(1);
+					expect(
+						Math.abs(size.height - Math.max(1, height * scale)),
+					).toBeLessThan(1);
+				}
+			}
+		}
 	});
 
 	it("is the same rule as the Android module's", () => {

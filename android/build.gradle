@@ -26,6 +26,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    testOptions { unitTests.returnDefaultValues = true }
 }
 
 repositories {
@@ -42,4 +43,6 @@ dependencies {
     implementation "androidx.core:core:1.13.1"
     // Before Android 9 (no ImageDecoder): the EXIF orientation, to turn a photo upright.
     implementation "androidx.exifinterface:exifinterface:1.4.2"
+
+    testImplementation "junit:junit:4.13.2"
 }

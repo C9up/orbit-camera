@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",
-    "@c9up/orbit": "^0.1.3",
+    "@c9up/orbit": "^0.1.4",
     "@types/node": "^22.20.1",
     "@vitest/coverage-v8": "4.1.12",
     "typescript": "^6.0.3",

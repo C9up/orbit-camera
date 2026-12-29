@@ -1,6 +1,6 @@
 {
   "name": "@c9up/orbit-camera",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Orbit camera — take a photo with the system camera or pick pictures from the photo library, downscaled on the device, ready to upload",
   "license": "MIT",
   "repository": {
